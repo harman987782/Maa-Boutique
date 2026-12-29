@@ -32,7 +32,11 @@ app.use(
   cors({
     origin(origin, callback) {
       if (!origin) return callback(null, true);
+      const isLocalOrigin =
+        process.env.NODE_ENV !== 'production' &&
+        /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
       if (
+        isLocalOrigin ||
         configuredOrigins.includes(origin) ||
         /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin)
       ) {

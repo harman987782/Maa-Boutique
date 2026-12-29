@@ -139,7 +139,10 @@ export async function ensureSeeded() {
   }
 
   // Never automatically seed production DB unless explicitly requested
-  if (process.env.NODE_ENV === 'production' && process.env.AUTO_SEED !== 'true') {
+  if (
+    (process.env.NODE_ENV === 'production' || process.env.RENDER === 'true') &&
+    process.env.AUTO_SEED !== 'true'
+  ) {
     return;
   }
 

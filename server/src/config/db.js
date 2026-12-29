@@ -12,7 +12,10 @@ export const dbStatus = {
 };
 
 function getFallbackMode() {
-  const isProd = process.env.NODE_ENV === 'production' || process.env.STRICT_DB === 'true';
+  const isProd =
+    process.env.NODE_ENV === 'production' ||
+    process.env.STRICT_DB === 'true' ||
+    process.env.RENDER === 'true';
   if (isProd || process.env.ALLOW_DEV_FALLBACK === 'false') {
     return 'disconnected';
   }

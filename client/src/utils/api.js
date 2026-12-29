@@ -1,5 +1,24 @@
 const TOKEN_KEY = 'maa_boutique_token';
-const RAW_API_URL = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+const DEFAULT_PROD_API_URL = 'https://maa-boutique.onrender.com';
+
+function resolveApiOrigin() {
+  const envUrl = (import.meta.env.VITE_API_URL || '').trim();
+  if (envUrl) {
+    return envUrl.replace(/\/+$/, '').replace(/\/api$/i, '');
+  }
+
+  const isLocalHost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
+  if (import.meta.env.PROD && !isLocalHost) {
+    return DEFAULT_PROD_API_URL;
+  }
+
+  return '';
+}
+
+const RAW_API_URL = resolveApiOrigin();
 
 export const API_ORIGIN = RAW_API_URL;
 export const CURRENCY_SYMBOL = '₹';
