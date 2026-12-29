@@ -7,9 +7,17 @@ const execFileAsync = promisify(execFile);
 
 export const dbStatus = {
   connected: false,
-  mode: 'in-memory-fallback',
+  mode: 'disconnected',
   error: null,
 };
+
+function getFallbackMode() {
+  const isProd = process.env.NODE_ENV === 'production' || process.env.STRICT_DB === 'true';
+  if (isProd || process.env.ALLOW_DEV_FALLBACK === 'false') {
+    return 'disconnected';
+  }
+  return 'in-memory-fallback';
+}
 
 function buildStandardUri(parsed, hosts, txtParams) {
   const username = parsed.username
@@ -42,7 +50,7 @@ async function resolveViaGoogleDoH(host) {
   const srvJson = await srvRes.json();
   if (srvJson.Status === 3 || !srvJson.Answer?.length) {
     throw new Error(
-      `DNS SRV lookup returned NXDOMAIN for "_mongodb._tcp.${host}". Verify the cluster exists and is active in MongoDB Atlas, or copy the Standard connection string (mongodb://) from Atlas -> Connect -> Drivers.`
+      `DNS SRV lookup returned NXDOMAIN for "_mongodb._tcp.${host}". Verify the cluster is active in MongoDB Atlas.`
     );
   }
 
@@ -100,7 +108,7 @@ async function resolveSrvToStandardUri(srvUri) {
         return buildStandardUri(parsed, lines[0], lines[1]);
       }
     } catch {
-      // Fall through to authoritative DoH lookup
+      // Fall through to DoH lookup
     }
   }
 
@@ -138,13 +146,13 @@ function formatMongoError(err) {
 
 export async function connectDatabase() {
   const uri = (process.env.MONGODB_URI || '').trim();
+  const fallbackMode = getFallbackMode();
 
   if (!uri) {
     dbStatus.connected = false;
-    dbStatus.mode = 'in-memory-fallback';
-    dbStatus.error = 'MONGODB_URI is not set in server/.env';
-    console.error('[DB] MONGODB_URI is not configured in server/.env.');
-    console.warn('[DB] Running with in-memory fallback store.');
+    dbStatus.mode = fallbackMode;
+    dbStatus.error = 'MONGODB_URI is not configured in server/.env';
+    console.error('[DB] MONGODB_URI is not configured.');
     return false;
   }
 
@@ -153,10 +161,9 @@ export async function connectDatabase() {
     parsedUri = new URL(uri);
   } catch {
     dbStatus.connected = false;
-    dbStatus.mode = 'in-memory-fallback';
-    dbStatus.error = 'Invalid MONGODB_URI format in server/.env';
-    console.error('[DB] Invalid MONGODB_URI format in server/.env.');
-    console.warn('[DB] Running with in-memory fallback store.');
+    dbStatus.mode = fallbackMode;
+    dbStatus.error = 'Invalid MONGODB_URI format';
+    console.error('[DB] Invalid MONGODB_URI format.');
     return false;
   }
 
@@ -167,7 +174,7 @@ export async function connectDatabase() {
     ? parsedUri.pathname.replace(/\//g, '')
     : 'maa_boutique';
 
-  console.log(`[DB] Attempting connection to cluster "${host}" (database: "${targetDbName}")...`);
+  console.log(`[DB] Attempting connection to "${host}" (database: "${targetDbName}")...`);
 
   if (uri.startsWith('mongodb+srv://')) {
     await runSrvDiagnostics(host);
@@ -175,8 +182,8 @@ export async function connectDatabase() {
 
   const connectOptions = {
     ...(hasExplicitDbName ? {} : { dbName: 'maa_boutique' }),
-    serverSelectionTimeoutMS: 15000,
-    connectTimeoutMS: 15000,
+    serverSelectionTimeoutMS: 12000,
+    connectTimeoutMS: 12000,
   };
 
   try {
@@ -196,9 +203,7 @@ export async function connectDatabase() {
         firstErr.message.includes('ENOTFOUND'));
 
     if (isSrvIssue) {
-      console.warn(
-        '[DB] Retrying via system DNS / DoH SRV resolution...'
-      );
+      console.warn('[DB] Retrying via system DNS / DoH SRV resolution...');
       try {
         const standardUri = await resolveSrvToStandardUri(uri);
         await mongoose.disconnect().catch(() => {});
@@ -210,25 +215,20 @@ export async function connectDatabase() {
         console.log('[DB] Host:', mongoose.connection.host);
         return true;
       } catch (fallbackErr) {
-        const detail = formatMongoError(fallbackErr);
-        dbStatus.connected = false;
-        dbStatus.mode = 'in-memory-fallback';
-        dbStatus.error = detail;
-        console.error('[DB] MongoDB Atlas is DISCONNECTED:', detail);
-        console.warn(
-          '[DB] Tip: If SRV DNS lookup keeps failing, copy the Standard connection string (mongodb://...) from MongoDB Atlas -> Connect -> Drivers into server/.env.'
-        );
-        console.warn('[DB] Running with in-memory fallback store.');
-        return false;
+        firstErr = fallbackErr;
       }
     }
 
     const detail = formatMongoError(firstErr);
     dbStatus.connected = false;
-    dbStatus.mode = 'in-memory-fallback';
+    dbStatus.mode = fallbackMode;
     dbStatus.error = detail;
     console.error('[DB] MongoDB Atlas is DISCONNECTED:', detail);
-    console.warn('[DB] Running with in-memory fallback store.');
+    if (fallbackMode === 'disconnected') {
+      console.error('[DB] Production mode: refusing in-memory fallback.');
+    } else {
+      console.warn('[DB] Development mode: falling back to isolated in-memory store.');
+    }
     return false;
   }
 }

@@ -3,26 +3,40 @@ import { store } from '../store/dataStore.js';
 
 const router = express.Router();
 
-router.get('/', async (req, res) => {
+router.get('/', async (req, res, next) => {
   try {
-    const products = await store.getProducts(req.query);
-    res.json({ products });
+    const result = await store.getProducts(req.query);
+    res.json(result);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    next(err);
   }
 });
 
-router.get('/:idOrSlug', async (req, res) => {
+router.get('/suggestions', async (req, res, next) => {
+  try {
+    const suggestions = await store.getSearchSuggestions(req.query.q);
+    res.json({ suggestions });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/:idOrSlug', async (req, res, next) => {
   try {
     const product = await store.getProductByIdOrSlug(req.params.idOrSlug);
-    if (!product) {
+    if (!product || product.isArchived) {
       return res.status(404).json({ message: 'Product not found.' });
     }
-    const allInCategory = await store.getProducts({ category: product.category });
-    const related = allInCategory.filter((p) => p._id.toString() !== product._id.toString()).slice(0, 4);
-    res.json({ product, related });
+    const [{ products: allInCategory }, reviews] = await Promise.all([
+      store.getProducts({ category: product.category, limit: 8 }),
+      store.getProductReviews(product._id),
+    ]);
+    const related = allInCategory
+      .filter((p) => p._id.toString() !== product._id.toString())
+      .slice(0, 4);
+    res.json({ product, related, reviews });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    next(err);
   }
 });
 

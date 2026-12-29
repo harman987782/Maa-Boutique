@@ -1,42 +1,120 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { CheckCircle2, Lock, ShoppingBag } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { CheckCircle2, Lock, ShoppingBag, Tag, X, MapPin } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { useAuth } from '../context/AuthContext';
-import { apiRequest, formatPrice } from '../utils/api';
+import { apiRequest, calculateCartTotals, formatPrice, resolveImageUrl } from '../utils/api';
 
 export default function CheckoutPage() {
-  const { cart, cartStats, clearCart, showToast } = useStore();
-  const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const isBuyNowMode = searchParams.get('mode') === 'buy-now';
+
+  const {
+    cart,
+    buyNowItem,
+    setBuyNowItem,
+    clearCart,
+    appliedCoupon,
+    applyCoupon,
+    removeCoupon,
+    refreshCatalog,
+    showToast,
+  } = useStore();
+  const { user, addAddress } = useAuth();
+
+  const checkoutItems = isBuyNowMode && buyNowItem ? [buyNowItem] : cart;
+  const savedAddresses = user?.addresses || [];
+
+  const defaultAddr = savedAddresses.find((a) => a.isDefault) || savedAddresses[0];
 
   const [form, setForm] = useState({
-    customerName: user?.name || '',
+    customerName: defaultAddr?.fullName || user?.name || '',
     customerEmail: user?.email || '',
-    customerPhone: user?.phone || '',
-    street: user?.address?.street || '',
-    city: user?.address?.city || '',
-    state: user?.address?.state || '',
-    postalCode: user?.address?.postalCode || '',
-    country: user?.address?.country || 'India',
-    paymentMethod: 'Card / UPI',
+    customerPhone: defaultAddr?.phone || user?.phone || '',
+    street: defaultAddr?.street || user?.address?.street || '',
+    city: defaultAddr?.city || user?.address?.city || '',
+    state: defaultAddr?.state || user?.address?.state || '',
+    postalCode: defaultAddr?.postalCode || user?.address?.postalCode || '',
+    country: defaultAddr?.country || user?.address?.country || 'India',
+    paymentMethod: 'Cash on Delivery',
+    saveAddress: false,
   });
 
+  const [couponInput, setCouponInput] = useState('');
+  const [couponErr, setCouponErr] = useState('');
+  const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState(null);
+  const idempotencyRef = useRef(
+    `ord_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+  );
+
+  const summary = useMemo(() => {
+    const subtotal = checkoutItems.reduce((sum, i) => sum + i.price * i.quantity, 0);
+    let discount = 0;
+    if (appliedCoupon) {
+      discount =
+        appliedCoupon.type === 'percentage'
+          ? Math.round((subtotal * appliedCoupon.value) / 100)
+          : Math.round(appliedCoupon.value);
+      if (appliedCoupon.maxDiscount) discount = Math.min(discount, appliedCoupon.maxDiscount);
+    }
+    return calculateCartTotals(subtotal, discount);
+  }, [checkoutItems, appliedCoupon]);
+
+  function handleSelectAddress(addr) {
+    setForm((prev) => ({
+      ...prev,
+      customerName: addr.fullName,
+      customerPhone: addr.phone,
+      street: addr.street,
+      city: addr.city,
+      state: addr.state,
+      postalCode: addr.postalCode,
+      country: addr.country || 'India',
+    }));
+  }
 
   function handleChange(e) {
-    setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+    const value = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+    setForm((prev) => ({ ...prev, [e.target.name]: value }));
+  }
+
+  async function handleApplyCoupon(e) {
+    e.preventDefault();
+    if (!couponInput.trim()) return;
+    setCouponErr('');
+    try {
+      await applyCoupon(couponInput.trim());
+      setCouponInput('');
+    } catch (err) {
+      setCouponErr(err.message);
+    }
   }
 
   async function handleSubmit(e) {
     e.preventDefault();
-    if (cart.length === 0) return;
+    if (submitting || checkoutItems.length === 0) return;
+
+    setFormError('');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.customerEmail.trim())) {
+      setFormError('Please enter a valid email address.');
+      return;
+    }
+    if (form.customerPhone.replace(/\D/g, '').length < 10) {
+      setFormError('Please enter a valid 10-digit phone number.');
+      return;
+    }
+    if (form.postalCode.trim().length < 5) {
+      setFormError('Please enter a valid PIN / postal code.');
+      return;
+    }
+
     setSubmitting(true);
     try {
       const data = await apiRequest('/orders', {
         method: 'POST',
         body: JSON.stringify({
-          userId: user?._id || null,
           customerName: form.customerName,
           customerEmail: form.customerEmail,
           customerPhone: form.customerPhone,
@@ -47,7 +125,7 @@ export default function CheckoutPage() {
             postalCode: form.postalCode,
             country: form.country,
           },
-          items: cart.map((c) => ({
+          items: checkoutItems.map((c) => ({
             productId: c.productId,
             name: c.name,
             image: c.image,
@@ -57,12 +135,35 @@ export default function CheckoutPage() {
             color: c.color,
           })),
           paymentMethod: form.paymentMethod,
+          couponCode: appliedCoupon?.code || null,
+          idempotencyKey: idempotencyRef.current,
+          clearUserCart: !isBuyNowMode,
         }),
       });
+
+      if (user && form.saveAddress) {
+        await addAddress({
+          label: 'Saved Checkout',
+          fullName: form.customerName,
+          phone: form.customerPhone,
+          street: form.street,
+          city: form.city,
+          state: form.state,
+          postalCode: form.postalCode,
+          country: form.country,
+        }).catch(() => {});
+      }
+
       setConfirmedOrder(data.order);
-      clearCart();
-      showToast('Order confirmed! Thank you for shopping with Maa Boutique.');
+      if (isBuyNowMode) {
+        setBuyNowItem(null);
+      } else {
+        clearCart();
+      }
+      await refreshCatalog();
+      showToast('Order placed! Thank you for shopping with Maa Boutique.');
     } catch (err) {
+      setFormError(err.message);
       showToast(err.message, 'error');
     } finally {
       setSubmitting(false);
@@ -71,57 +172,81 @@ export default function CheckoutPage() {
 
   if (confirmedOrder) {
     return (
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16 page-transition">
-        <div className="bg-[#FBF9F6] border border-[#D8BBA8] p-8 sm:p-12 text-center space-y-6">
-          <CheckCircle2 size={46} className="mx-auto text-[#C5A477]" strokeWidth={1.5} />
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-14 page-transition">
+        <div className="bg-white border border-[#D8BEA3] p-6 sm:p-10 text-center space-y-6">
+          <CheckCircle2 size={46} className="mx-auto text-[#AF8B5C]" strokeWidth={1.5} />
           <div className="space-y-2">
-            <p className="text-[11px] uppercase tracking-[0.25em] text-[#C5A477]">
+            <p className="text-[11px] uppercase tracking-[0.25em] text-[#AF8B5C]">
               Order Confirmed
             </p>
-            <h1 className="font-serif text-3xl sm:text-4xl text-[#3D302B]">
+            <h1 className="font-serif text-3xl sm:text-4xl text-[#382923]">
               Thank You, {confirmedOrder.customerName}
             </h1>
-            <p className="text-sm text-[#6E5D55]">
-              Your atelier order <strong className="text-[#3D302B]">{confirmedOrder.orderNumber}</strong>{' '}
-              has been received and is being prepared with care.
+            <p className="text-sm text-[#765548]">
+              Your atelier order <strong className="text-[#382923]">{confirmedOrder.orderNumber}</strong>{' '}
+              has been saved and confirmed.
             </p>
           </div>
 
-          <div className="bg-[#F8F5F0] border border-[#E6DDD3] p-6 text-left space-y-4">
-            <div className="flex justify-between text-xs uppercase tracking-wider text-[#6E5D55] border-b border-[#E6DDD3] pb-3">
-              <span>Order Reference</span>
-              <span className="text-[#3D302B] font-medium">{confirmedOrder.orderNumber}</span>
+          <div className="bg-[#FAF7F2] border border-[#EFE4D8] p-5 text-left space-y-3">
+            <div className="flex justify-between text-xs uppercase tracking-wider text-[#765548] border-b border-[#EFE4D8] pb-2.5">
+              <span>Order ID</span>
+              <span className="text-[#382923] font-medium">{confirmedOrder.orderNumber}</span>
             </div>
-            <div className="space-y-2.5">
+            <div className="space-y-2">
               {confirmedOrder.items.map((item, idx) => (
-                <div key={idx} className="flex justify-between text-sm">
-                  <span className="text-[#3D302B]">
+                <div key={idx} className="flex justify-between text-sm gap-3">
+                  <span className="text-[#382923]">
                     {item.name} ({item.size}, {item.color}) × {item.quantity}
                   </span>
-                  <span className="font-medium text-[#3D302B]">
+                  <span className="font-medium text-[#382923] shrink-0">
                     {formatPrice(item.price * item.quantity)}
                   </span>
                 </div>
               ))}
             </div>
-            <div className="border-t border-[#E6DDD3] pt-3 flex justify-between font-serif text-lg text-[#3D302B]">
-              <span>Total Paid</span>
+            <div className="border-t border-[#EFE4D8] pt-3 space-y-1 text-xs text-[#765548]">
+              <div className="flex justify-between">
+                <span>Subtotal</span>
+                <span>{formatPrice(confirmedOrder.subtotal)}</span>
+              </div>
+              {confirmedOrder.discount > 0 && (
+                <div className="flex justify-between text-emerald-800">
+                  <span>Discount ({confirmedOrder.couponCode})</span>
+                  <span>-{formatPrice(confirmedOrder.discount)}</span>
+                </div>
+              )}
+              <div className="flex justify-between">
+                <span>Shipping</span>
+                <span>
+                  {confirmedOrder.shippingFee === 0
+                    ? 'Complimentary'
+                    : formatPrice(confirmedOrder.shippingFee)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span>GST (5%)</span>
+                <span>{formatPrice(confirmedOrder.taxAmount)}</span>
+              </div>
+            </div>
+            <div className="border-t border-[#EFE4D8] pt-3 flex justify-between font-serif text-lg text-[#382923]">
+              <span>Total</span>
               <span>{formatPrice(confirmedOrder.total)}</span>
             </div>
           </div>
 
-          <div className="flex flex-wrap justify-center gap-4 pt-2">
+          <div className="flex flex-wrap justify-center gap-3 pt-2">
             <Link
               to="/shop"
-              className="px-8 py-3.5 bg-[#3D302B] text-[#F8F5F0] text-xs uppercase tracking-[0.2em] hover:bg-[#C5A477] transition-colors"
+              className="px-7 py-3.5 bg-[#382923] text-[#FAF7F2] text-xs uppercase tracking-[0.2em] hover:bg-[#AF8B5C] transition-colors"
             >
               Continue Shopping
             </Link>
             <Link
               to="/account"
-              className="px-8 py-3.5 border border-[#3D302B] text-[#3D302B] text-xs uppercase tracking-[0.2em] hover:bg-[#E8D5C4] transition-colors"
+              className="px-7 py-3.5 border border-[#382923] text-[#382923] text-xs uppercase tracking-[0.2em] hover:bg-[#EFE4D8] transition-colors"
             >
-              View My Orders
+              View Order History
             </Link>
           </div>
         </div>
@@ -129,15 +254,15 @@ export default function CheckoutPage() {
     );
   }
 
-  if (cart.length === 0) {
+  if (checkoutItems.length === 0) {
     return (
-      <div className="max-w-2xl mx-auto px-4 py-24 text-center">
-        <ShoppingBag size={36} className="mx-auto text-[#C5A477] mb-4" />
-        <h1 className="font-serif text-3xl text-[#3D302B] mb-2">Nothing to Checkout</h1>
-        <p className="text-sm text-[#6E5D55] mb-6">Add pieces to your shopping bag first.</p>
+      <div className="max-w-2xl mx-auto px-4 py-20 text-center space-y-4">
+        <ShoppingBag size={36} className="mx-auto text-[#AF8B5C]" />
+        <h1 className="font-serif text-3xl text-[#382923]">Nothing to Checkout</h1>
+        <p className="text-sm text-[#765548]">Add pieces to your shopping bag first.</p>
         <Link
           to="/shop"
-          className="px-8 py-3.5 bg-[#3D302B] text-[#F8F5F0] text-xs uppercase tracking-[0.2em]"
+          className="inline-block px-8 py-3.5 bg-[#382923] text-[#FAF7F2] text-xs uppercase tracking-[0.2em]"
         >
           Explore Boutique
         </Link>
@@ -146,22 +271,56 @@ export default function CheckoutPage() {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 page-transition">
-      <div className="border-b border-[#E6DDD3] pb-6 mb-10">
-        <p className="text-[11px] uppercase tracking-[0.25em] text-[#C5A477] mb-2">
-          Complimentary Atelier Packaging
+    <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-10 sm:py-14 page-transition">
+      <div className="border-b border-[#EFE4D8] pb-5 mb-8">
+        <p className="text-[11px] uppercase tracking-[0.25em] text-[#AF8B5C] mb-1.5">
+          {isBuyNowMode ? 'Express Single-Item Checkout' : 'Complimentary Atelier Packaging'}
         </p>
-        <h1 className="font-serif text-3xl sm:text-4xl text-[#3D302B]">Secure Checkout</h1>
+        <h1 className="font-serif text-3xl sm:text-4xl text-[#382923]">Secure Checkout</h1>
       </div>
 
-      <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-10">
+      <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10">
         {/* Left Form */}
-        <div className="lg:col-span-7 space-y-8">
-          <div className="bg-[#FBF9F6] border border-[#E6DDD3] p-6 sm:p-8 space-y-5">
-            <h2 className="font-serif text-xl text-[#3D302B]">Contact &amp; Shipping Details</h2>
+        <div className="lg:col-span-7 space-y-6">
+          {/* Saved Address Quick Selector */}
+          {savedAddresses.length > 0 && (
+            <div className="bg-white border border-[#EFE4D8] p-5 space-y-3">
+              <p className="text-xs uppercase tracking-wider text-[#382923] font-medium flex items-center gap-1.5">
+                <MapPin size={14} className="text-[#AF8B5C]" />
+                <span>Saved Delivery Addresses</span>
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {savedAddresses.map((addr) => (
+                  <button
+                    key={addr._id}
+                    type="button"
+                    onClick={() => handleSelectAddress(addr)}
+                    className="text-left p-3 border border-[#D8BEA3] bg-[#FAF7F2] hover:border-[#382923] text-xs space-y-1"
+                  >
+                    <p className="font-semibold text-[#382923]">
+                      {addr.label} — {addr.fullName}
+                    </p>
+                    <p className="text-[#765548]">
+                      {addr.street}, {addr.city}, {addr.state} {addr.postalCode}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="bg-white border border-[#EFE4D8] p-5 sm:p-8 space-y-4">
+            <h2 className="font-serif text-xl text-[#382923]">Contact &amp; Delivery Address</h2>
+
+            {formError && (
+              <p className="text-xs text-red-700 bg-red-50 border border-red-200 px-3 py-2">
+                {formError}
+              </p>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs uppercase tracking-wider text-[#6E5D55] mb-1.5">
+                <label className="block text-xs uppercase tracking-wider text-[#765548] mb-1">
                   Full Name *
                 </label>
                 <input
@@ -170,11 +329,11 @@ export default function CheckoutPage() {
                   required
                   value={form.customerName}
                   onChange={handleChange}
-                  className="w-full px-3.5 py-2.5 bg-[#F8F5F0] border border-[#D8BBA8] text-sm focus:outline-none focus:border-[#3D302B]"
+                  className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-[#D8BEA3] text-sm"
                 />
               </div>
               <div>
-                <label className="block text-xs uppercase tracking-wider text-[#6E5D55] mb-1.5">
+                <label className="block text-xs uppercase tracking-wider text-[#765548] mb-1">
                   Email Address *
                 </label>
                 <input
@@ -183,13 +342,13 @@ export default function CheckoutPage() {
                   required
                   value={form.customerEmail}
                   onChange={handleChange}
-                  className="w-full px-3.5 py-2.5 bg-[#F8F5F0] border border-[#D8BBA8] text-sm focus:outline-none focus:border-[#3D302B]"
+                  className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-[#D8BEA3] text-sm"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs uppercase tracking-wider text-[#6E5D55] mb-1.5">
+              <label className="block text-xs uppercase tracking-wider text-[#765548] mb-1">
                 Phone Number *
               </label>
               <input
@@ -199,12 +358,12 @@ export default function CheckoutPage() {
                 value={form.customerPhone}
                 onChange={handleChange}
                 placeholder="+91 98200 00000"
-                className="w-full px-3.5 py-2.5 bg-[#F8F5F0] border border-[#D8BBA8] text-sm focus:outline-none focus:border-[#3D302B]"
+                className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-[#D8BEA3] text-sm"
               />
             </div>
 
             <div>
-              <label className="block text-xs uppercase tracking-wider text-[#6E5D55] mb-1.5">
+              <label className="block text-xs uppercase tracking-wider text-[#765548] mb-1">
                 Street Address *
               </label>
               <input
@@ -213,13 +372,13 @@ export default function CheckoutPage() {
                 required
                 value={form.street}
                 onChange={handleChange}
-                className="w-full px-3.5 py-2.5 bg-[#F8F5F0] border border-[#D8BBA8] text-sm focus:outline-none focus:border-[#3D302B]"
+                className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-[#D8BEA3] text-sm"
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs uppercase tracking-wider text-[#6E5D55] mb-1.5">
+                <label className="block text-xs uppercase tracking-wider text-[#765548] mb-1">
                   City *
                 </label>
                 <input
@@ -228,11 +387,11 @@ export default function CheckoutPage() {
                   required
                   value={form.city}
                   onChange={handleChange}
-                  className="w-full px-3.5 py-2.5 bg-[#F8F5F0] border border-[#D8BBA8] text-sm focus:outline-none focus:border-[#3D302B]"
+                  className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-[#D8BEA3] text-sm"
                 />
               </div>
               <div>
-                <label className="block text-xs uppercase tracking-wider text-[#6E5D55] mb-1.5">
+                <label className="block text-xs uppercase tracking-wider text-[#765548] mb-1">
                   State *
                 </label>
                 <input
@@ -241,12 +400,15 @@ export default function CheckoutPage() {
                   required
                   value={form.state}
                   onChange={handleChange}
-                  className="w-full px-3.5 py-2.5 bg-[#F8F5F0] border border-[#D8BBA8] text-sm focus:outline-none focus:border-[#3D302B]"
+                  className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-[#D8BEA3] text-sm"
                 />
               </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs uppercase tracking-wider text-[#6E5D55] mb-1.5">
-                  Postal Code *
+                <label className="block text-xs uppercase tracking-wider text-[#765548] mb-1">
+                  PIN Code *
                 </label>
                 <input
                   type="text"
@@ -254,27 +416,62 @@ export default function CheckoutPage() {
                   required
                   value={form.postalCode}
                   onChange={handleChange}
-                  className="w-full px-3.5 py-2.5 bg-[#F8F5F0] border border-[#D8BBA8] text-sm focus:outline-none focus:border-[#3D302B]"
+                  className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-[#D8BEA3] text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs uppercase tracking-wider text-[#765548] mb-1">
+                  Country *
+                </label>
+                <input
+                  type="text"
+                  name="country"
+                  required
+                  value={form.country}
+                  onChange={handleChange}
+                  className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-[#D8BEA3] text-sm"
                 />
               </div>
             </div>
+
+            {user && (
+              <label className="inline-flex items-center gap-2 text-xs text-[#765548] cursor-pointer">
+                <input
+                  type="checkbox"
+                  name="saveAddress"
+                  checked={form.saveAddress}
+                  onChange={handleChange}
+                />
+                <span>Save this delivery address to my account</span>
+              </label>
+            )}
           </div>
 
-          <div className="bg-[#FBF9F6] border border-[#E6DDD3] p-6 sm:p-8 space-y-4">
-            <h2 className="font-serif text-xl text-[#3D302B]">Payment Method</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {['Card / UPI', 'Net Banking', 'Cash on Delivery'].map((method) => (
+          <div className="bg-white border border-[#EFE4D8] p-5 sm:p-8 space-y-4">
+            <h2 className="font-serif text-xl text-[#382923]">Payment Method</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[
+                { id: 'Cash on Delivery', desc: 'Pay upon delivery' },
+                { id: 'Demo Card / UPI (Test Mode)', desc: 'Simulated test checkout (no real charge)' },
+              ].map((method) => (
                 <button
-                  key={method}
+                  key={method.id}
                   type="button"
-                  onClick={() => setForm((p) => ({ ...p, paymentMethod: method }))}
-                  className={`py-3 px-4 border text-xs uppercase tracking-wider transition-colors ${
-                    form.paymentMethod === method
-                      ? 'bg-[#3D302B] text-[#F8F5F0] border-[#3D302B]'
-                      : 'bg-[#F8F5F0] text-[#3D302B] border-[#D8BBA8]'
+                  onClick={() => setForm((p) => ({ ...p, paymentMethod: method.id }))}
+                  className={`p-3.5 border text-left transition-colors ${
+                    form.paymentMethod === method.id
+                      ? 'bg-[#382923] text-[#FAF7F2] border-[#382923]'
+                      : 'bg-[#FAF7F2] text-[#382923] border-[#D8BEA3]'
                   }`}
                 >
-                  {method}
+                  <p className="text-xs uppercase tracking-wider font-medium">{method.id}</p>
+                  <p
+                    className={`text-[11px] mt-0.5 ${
+                      form.paymentMethod === method.id ? 'text-[#EFE4D8]' : 'text-[#765548]'
+                    }`}
+                  >
+                    {method.desc}
+                  </p>
                 </button>
               ))}
             </div>
@@ -283,52 +480,97 @@ export default function CheckoutPage() {
 
         {/* Right Summary */}
         <div className="lg:col-span-5">
-          <div className="bg-[#FBF9F6] border border-[#E6DDD3] p-6 sm:p-8 space-y-6 sticky top-28">
-            <h2 className="font-serif text-2xl text-[#3D302B] border-b border-[#E6DDD3] pb-4">
+          <div className="bg-white border border-[#EFE4D8] p-5 sm:p-7 space-y-5 sticky top-28">
+            <h2 className="font-serif text-2xl text-[#382923] border-b border-[#EFE4D8] pb-3">
               Order Summary
             </h2>
 
-            <div className="space-y-4 max-h-72 overflow-y-auto pr-1">
-              {cart.map((item) => (
+            <div className="space-y-3.5 max-h-64 overflow-y-auto pr-1">
+              {checkoutItems.map((item) => (
                 <div
                   key={`${item.productId}-${item.size}-${item.color}`}
-                  className="flex items-center gap-3.5"
+                  className="flex items-center gap-3"
                 >
-                  <img
-                    src={item.image}
-                    alt={item.name}
-                    className="w-14 h-18 object-cover bg-[#E8D5C4]/30 shrink-0"
-                  />
+                  <div className="w-14 aspect-[4/5] bg-[#FAF7F2] border border-[#EFE4D8] p-0.5 shrink-0 flex items-center justify-center">
+                    <img
+                      src={resolveImageUrl(item.image)}
+                      alt={item.name}
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
                   <div className="flex-1 min-w-0">
-                    <p className="font-serif text-sm text-[#3D302B] truncate">{item.name}</p>
-                    <p className="text-[11px] text-[#6E5D55]">
+                    <p className="font-serif text-sm text-[#382923] truncate">{item.name}</p>
+                    <p className="text-[11px] text-[#765548]">
                       {item.size} · {item.color} · Qty {item.quantity}
                     </p>
                   </div>
-                  <p className="text-sm font-medium text-[#3D302B]">
+                  <p className="text-sm font-medium text-[#382923] shrink-0">
                     {formatPrice(item.price * item.quantity)}
                   </p>
                 </div>
               ))}
             </div>
 
-            <div className="border-t border-[#E6DDD3] pt-4 space-y-2.5 text-sm">
-              <div className="flex justify-between text-[#6E5D55]">
+            {/* Coupon */}
+            <div className="border-t border-[#EFE4D8] pt-4 space-y-2">
+              {appliedCoupon ? (
+                <div className="flex items-center justify-between bg-[#EFE4D8] px-3 py-2 text-xs">
+                  <span>
+                    Coupon <strong>{appliedCoupon.code}</strong> applied
+                  </span>
+                  <button type="button" onClick={removeCoupon}>
+                    <X size={14} />
+                  </button>
+                </div>
+              ) : (
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={couponInput}
+                    onChange={(e) => setCouponInput(e.target.value)}
+                    placeholder="Coupon code (e.g. MAA10)"
+                    className="flex-1 min-w-0 px-3 py-2 bg-[#FAF7F2] border border-[#D8BEA3] text-xs uppercase"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleApplyCoupon}
+                    className="px-4 py-2 bg-[#382923] text-[#FAF7F2] text-xs uppercase tracking-wider inline-flex items-center gap-1"
+                  >
+                    <Tag size={12} />
+                    <span>Apply</span>
+                  </button>
+                </div>
+              )}
+              {couponErr && <p className="text-[11px] text-red-700">{couponErr}</p>}
+            </div>
+
+            <div className="border-t border-[#EFE4D8] pt-4 space-y-2 text-sm">
+              <div className="flex justify-between text-[#765548]">
                 <span>Subtotal</span>
-                <span className="text-[#3D302B]">{formatPrice(cartStats.subtotal)}</span>
+                <span className="text-[#382923]">{formatPrice(summary.subtotal)}</span>
               </div>
-              <div className="flex justify-between text-[#6E5D55]">
+              {summary.discount > 0 && (
+                <div className="flex justify-between text-emerald-800">
+                  <span>Discount</span>
+                  <span>-{formatPrice(summary.discount)}</span>
+                </div>
+              )}
+              <div className="flex justify-between text-[#765548]">
                 <span>Shipping</span>
-                <span className="text-[#3D302B]">
-                  {cartStats.shipping === 0 ? 'Complimentary' : formatPrice(cartStats.shipping)}
+                <span className="text-[#382923]">
+                  {summary.shipping === 0 ? 'Complimentary' : formatPrice(summary.shipping)}
                 </span>
               </div>
-              <div className="flex justify-between items-baseline pt-3 border-t border-[#E6DDD3]">
-                <span className="text-xs uppercase tracking-[0.18em] text-[#3D302B] font-medium">
-                  Total
+              <div className="flex justify-between text-[#765548]">
+                <span>GST (5%)</span>
+                <span className="text-[#382923]">{formatPrice(summary.tax)}</span>
+              </div>
+              <div className="flex justify-between items-baseline pt-3 border-t border-[#EFE4D8]">
+                <span className="text-xs uppercase tracking-[0.18em] text-[#382923] font-medium">
+                  Final Total
                 </span>
-                <span className="font-serif text-2xl text-[#3D302B]">
-                  {formatPrice(cartStats.total)}
+                <span className="font-serif text-2xl text-[#382923]">
+                  {formatPrice(summary.total)}
                 </span>
               </div>
             </div>
@@ -336,7 +578,7 @@ export default function CheckoutPage() {
             <button
               type="submit"
               disabled={submitting}
-              className="w-full py-4 bg-[#3D302B] text-[#F8F5F0] text-xs uppercase tracking-[0.2em] font-medium flex items-center justify-center gap-2 hover:bg-[#C5A477] transition-colors disabled:opacity-60"
+              className="w-full py-4 bg-[#382923] text-[#FAF7F2] text-xs uppercase tracking-[0.2em] font-medium flex items-center justify-center gap-2 hover:bg-[#AF8B5C] transition-colors disabled:opacity-60"
             >
               <Lock size={14} />
               <span>{submitting ? 'Confirming Order...' : 'Place Order'}</span>

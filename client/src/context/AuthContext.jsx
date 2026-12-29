@@ -51,13 +51,49 @@ export function AuthProvider({ children }) {
     return data.user;
   }
 
+  async function changePassword(currentPassword, newPassword) {
+    return apiRequest('/auth/change-password', {
+      method: 'PUT',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+  }
+
+  async function addAddress(address) {
+    const data = await apiRequest('/auth/addresses', {
+      method: 'POST',
+      body: JSON.stringify(address),
+    });
+    setUser(data.user);
+    return data.user;
+  }
+
+  async function deleteAddress(addrId) {
+    const data = await apiRequest(`/auth/addresses/${addrId}`, {
+      method: 'DELETE',
+    });
+    setUser(data.user);
+    return data.user;
+  }
+
   function logout() {
     setAuthToken(null);
     setUser(null);
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, updateProfile, logout }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        loading,
+        login,
+        register,
+        updateProfile,
+        changePassword,
+        addAddress,
+        deleteAddress,
+        logout,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

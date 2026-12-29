@@ -1,77 +1,61 @@
 import { Link } from 'react-router-dom';
-import { Instagram, Mail, MapPin, Phone } from 'lucide-react';
+import { Mail, MapPin, Phone } from 'lucide-react';
 
 export default function Footer() {
   return (
-    <footer className="bg-[#3D302B] text-[#E8D5C4] pt-16 pb-10 border-t border-[#C5A477]/20">
+    <footer className="bg-[#382923] text-[#EFE4D8] pt-14 pb-10 border-t border-[#AF8B5C]/25">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10 pb-12 border-b border-[#E8D5C4]/15">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10 pb-12 border-b border-[#EFE4D8]/15">
           {/* Brand Column */}
           <div className="space-y-4">
             <div>
-              <h3 className="font-serif text-2xl tracking-[0.2em] text-[#F8F5F0]">
+              <h3 className="font-serif text-2xl tracking-[0.2em] text-[#FAF7F2]">
                 MAA BOUTIQUE
               </h3>
-              <p className="text-[10px] tracking-[0.3em] uppercase text-[#C5A477] mt-1">
+              <p className="text-[10px] tracking-[0.28em] uppercase text-[#AF8B5C] mt-1">
                 Elegance in Every Thread
               </p>
             </div>
-            <p className="text-sm text-[#E8D5C4]/80 leading-relaxed font-light">
-              A contemporary women&apos;s fashion atelier blending architectural silhouettes with
-              artisan textiles — crafted for effortless, enduring grace.
+            <p className="text-sm text-[#EFE4D8]/80 leading-relaxed font-light">
+              A contemporary Indian women&apos;s fashion atelier pairing heritage craftsmanship with
+              architectural silhouettes for timeless grace.
             </p>
-            <div className="flex items-center gap-3 pt-2">
-              <a
-                href="#instagram"
-                className="w-9 h-9 rounded-full border border-[#C5A477]/40 flex items-center justify-center text-[#E8D5C4] hover:bg-[#C5A477] hover:text-[#3D302B] transition-colors"
-                aria-label="Instagram"
-              >
-                <Instagram size={16} />
-              </a>
-              <a
-                href="mailto:concierge@maaboutique.com"
-                className="w-9 h-9 rounded-full border border-[#C5A477]/40 flex items-center justify-center text-[#E8D5C4] hover:bg-[#C5A477] hover:text-[#3D302B] transition-colors"
-                aria-label="Email"
-              >
-                <Mail size={16} />
-              </a>
-            </div>
           </div>
 
           {/* Collections */}
           <div>
-            <h4 className="text-xs uppercase tracking-[0.2em] text-[#C5A477] font-medium mb-5">
+            <h4 className="text-xs uppercase tracking-[0.2em] text-[#AF8B5C] font-medium mb-4">
               Collections
             </h4>
             <ul className="space-y-2.5 text-sm font-light">
               <li>
-                <Link to="/shop?category=New+Arrivals" className="hover:text-[#F8F5F0] transition-colors">
+                <Link to="/shop?category=New+Arrivals" className="hover:text-white transition-colors">
                   New Arrivals
                 </Link>
               </li>
               <li>
-                <Link to="/shop?category=Western+Wear" className="hover:text-[#F8F5F0] transition-colors">
+                <Link to="/shop?category=Punjabi+Suits" className="hover:text-white transition-colors">
+                  Punjabi Suits
+                </Link>
+              </li>
+              <li>
+                <Link to="/shop?category=Kurti+Sets" className="hover:text-white transition-colors">
+                  Kurti Sets
+                </Link>
+              </li>
+              <li>
+                <Link to="/shop?category=Designer+Dresses" className="hover:text-white transition-colors">
+                  Designer Dresses
+                </Link>
+              </li>
+              <li>
+                <Link to="/shop?category=Western+Wear" className="hover:text-white transition-colors">
                   Western Wear
                 </Link>
               </li>
               <li>
-                <Link to="/shop?category=Ethnic+Wear" className="hover:text-[#F8F5F0] transition-colors">
-                  Ethnic Wear
-                </Link>
-              </li>
-              <li>
-                <Link to="/shop?category=Dresses" className="hover:text-[#F8F5F0] transition-colors">
-                  Dresses
-                </Link>
-              </li>
-              <li>
-                <Link to="/shop?category=Co-ord+Sets" className="hover:text-[#F8F5F0] transition-colors">
-                  Co-ord Sets
-                </Link>
-              </li>
-              <li>
-                <Link to="/shop?category=Tops" className="hover:text-[#F8F5F0] transition-colors">
-                  Tops &amp; Blouses
+                <Link to="/shop?category=Handbags" className="hover:text-white transition-colors">
+                  Handbags &amp; Jewellery
                 </Link>
               </li>
             </ul>
@@ -79,37 +63,37 @@ export default function Footer() {
 
           {/* Client Concierge */}
           <div>
-            <h4 className="text-xs uppercase tracking-[0.2em] text-[#C5A477] font-medium mb-5">
+            <h4 className="text-xs uppercase tracking-[0.2em] text-[#AF8B5C] font-medium mb-4">
               Client Concierge
             </h4>
             <ul className="space-y-2.5 text-sm font-light">
               <li>
-                <Link to="/about" className="hover:text-[#F8F5F0] transition-colors">
+                <Link to="/about" className="hover:text-white transition-colors">
                   Our Story &amp; Atelier
                 </Link>
               </li>
               <li>
-                <Link to="/contact" className="hover:text-[#F8F5F0] transition-colors">
+                <Link to="/contact" className="hover:text-white transition-colors">
                   Contact &amp; Styling Appointments
                 </Link>
               </li>
               <li>
-                <Link to="/account" className="hover:text-[#F8F5F0] transition-colors">
+                <Link to="/account" className="hover:text-white transition-colors">
                   My Account &amp; Orders
                 </Link>
               </li>
               <li>
-                <Link to="/wishlist" className="hover:text-[#F8F5F0] transition-colors">
+                <Link to="/wishlist" className="hover:text-white transition-colors">
                   Saved Wishlist
                 </Link>
               </li>
               <li>
-                <Link to="/shop?sale=true" className="hover:text-[#F8F5F0] transition-colors">
-                  Seasonal Offers
+                <Link to="/shop?sale=true" className="hover:text-white transition-colors">
+                  Sale Collection
                 </Link>
               </li>
               <li>
-                <Link to="/admin" className="hover:text-[#C5A477] transition-colors">
+                <Link to="/admin" className="hover:text-[#AF8B5C] transition-colors">
                   Atelier Admin Portal
                 </Link>
               </li>
@@ -118,34 +102,38 @@ export default function Footer() {
 
           {/* Flagship Atelier */}
           <div>
-            <h4 className="text-xs uppercase tracking-[0.2em] text-[#C5A477] font-medium mb-5">
+            <h4 className="text-xs uppercase tracking-[0.2em] text-[#AF8B5C] font-medium mb-4">
               Flagship Atelier
             </h4>
-            <ul className="space-y-3.5 text-sm font-light text-[#E8D5C4]/85">
+            <ul className="space-y-3 text-sm font-light text-[#EFE4D8]/85">
               <li className="flex items-start gap-2.5">
-                <MapPin size={16} className="text-[#C5A477] shrink-0 mt-0.5" />
+                <MapPin size={16} className="text-[#AF8B5C] shrink-0 mt-0.5" />
                 <span>14 Kala Ghoda Art Precinct, Fort, Mumbai 400001</span>
               </li>
               <li className="flex items-center gap-2.5">
-                <Phone size={16} className="text-[#C5A477] shrink-0" />
-                <span>+91 22 4890 1120</span>
+                <Phone size={16} className="text-[#AF8B5C] shrink-0" />
+                <a href="tel:+912248901120" className="hover:text-white transition-colors">
+                  +91 22 4890 1120
+                </a>
               </li>
               <li className="flex items-center gap-2.5">
-                <Mail size={16} className="text-[#C5A477] shrink-0" />
-                <span>concierge@maaboutique.com</span>
+                <Mail size={16} className="text-[#AF8B5C] shrink-0" />
+                <a href="mailto:concierge@maaboutique.com" className="hover:text-white transition-colors">
+                  concierge@maaboutique.com
+                </a>
               </li>
             </ul>
-            <p className="text-xs text-[#D8BBA8]/75 mt-4">
-              Mon – Sat: 10:30 AM – 8:00 PM
+            <p className="text-xs text-[#D8BEA3]/80 mt-4">
+              Mon – Sat: 10:30 AM – 8:00 PM IST
             </p>
           </div>
         </div>
 
-        <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#D8BBA8]/75">
+        <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#D8BEA3]/80 text-center sm:text-left">
           <p>&copy; {new Date().getFullYear()} Maa Boutique. All rights reserved.</p>
-          <div className="flex items-center gap-6">
-            <span>Complimentary Express Shipping</span>
-            <span>14-Day Atelier Returns</span>
+          <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-6">
+            <span>Free Express Shipping Above ₹2,999</span>
+            <span>14-Day Returns</span>
             <span>Secure Checkout</span>
           </div>
         </div>
